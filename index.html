@@ -31,17 +31,17 @@
         const c = document.getElementById('c'), ctx = c.getContext('2d');
         const btn = document.getElementById('start-btn');
         let w, h, pts = [];
-        const COLORS = ['#A50044', '#D40058', '#FF1E7A', '#004D98', '#0066CC', '#1E90FF'];
+        const COLORS = ['#A50044', '#D40058', '#FF2A85', '#004D98', '#0066CC', '#2E9AFE'];
 
         function resize() { w = c.width = window.innerWidth; h = c.height = window.innerHeight; }
         window.onresize = resize; resize();
 
-        // 18 000 микро-пылинок для высокой резкости лиц и деталей
-        for (let i = 0; i < 18000; i++) {
+        // 22 000 микро-пылинок для максимальной детализации лиц и формы
+        for (let i = 0; i < 22000; i++) {
             pts.push({
                 x: Math.random() * w, y: Math.random() * h, tx: 0, ty: 0,
                 vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3,
-                col: COLORS[i % COLORS.length], sz: Math.random() * 0.75 + 0.65,
+                col: COLORS[i % COLORS.length], sz: Math.random() * 0.7 + 0.6,
                 mode: 'shape', wp: Math.random(), wo: (Math.random() - 0.5) * 55
             });
         }
@@ -56,7 +56,7 @@
                 const t = targets[i % targets.length];
                 p.tx = t.x; p.ty = t.y;
                 if (colorByImage) {
-                    if (t.isHighlight) p.col = '#FF4D94'; // Яркие блики и контуры
+                    if (t.isHighlight) p.col = t.r >= t.b ? '#FF4D94' : '#4DA6FF';
                     else p.col = t.r >= t.b ? COLORS[i % 3] : COLORS[3 + (i % 3)];
                 } else {
                     p.col = COLORS[i % COLORS.length];
@@ -87,7 +87,7 @@
 
             try {
                 off.width = w; off.height = h; octx.clearRect(0, 0, w, h);
-                const sc = Math.min((w * 0.8) / img.width, (h * 0.8) / img.height);
+                const sc = Math.min((w * 0.82) / img.width, (h * 0.82) / img.height);
                 const iw = img.width * sc, ih = img.height * sc;
                 const ox = (w - iw) / 2, oy = (h - ih) / 2;
                 octx.drawImage(img, ox, oy, iw, ih);
@@ -101,29 +101,36 @@
                         const i = (y * w + x) * 4;
                         const r = d[i], g = d[i+1], b = d[i+2], br = (r + g + b) / 3;
 
-                        // Вычисляем контраст с соседними пикселями (находим швы мяча, лица, волосы, номера)
                         const iRight = (y * w + (x + 2)) * 4;
                         const iDown = ((y + 2) * w + x) * 4;
                         const edge = Math.abs(r - d[iRight]) + Math.abs(g - d[iRight+1]) + Math.abs(b - d[iRight+2]) +
                                      Math.abs(r - d[iDown]) + Math.abs(g - d[iDown+1]) + Math.abs(b - d[iDown+2]);
 
                         if (mode === 'ball') {
-                            // Отсекаем белый фон и левую рамку скриншота
                             if ((r > 205 && g > 205 && b > 205) || x < xStart + 6) continue;
-                            // Добавляем больше точек на швы мяча, герб и надпись BARCA
                             if (edge > 55) targets.push({ x, y, r, b, isHighlight: true });
                             if (edge > 30 || (x % 4 === 0 && y % 4 === 0)) targets.push({ x, y, r, b, isHighlight: false });
                         } else if (mode === 'cup') {
                             if (br < 80) continue;
                             if (edge > 45 || (x % 4 === 0 && y % 4 === 0)) targets.push({ x, y, r, b, isHighlight: edge > 70 });
                         } else if (mode === 'team') {
-                            // Вырезаем размытый синий фон стадиона: оставляем только четкие контуры игроков, лица, красные полосы и кожу
-                            const isSkinOrRed = r > b + 15 || br > 135;
-                            const isSharpDetail = edge > 42;
-                            if (!isSkinOrRed && !isSharpDetail) continue;
+                            // Относительные координаты внутри фото (от 0 до 1)
+                            const relX = (x - ox) / iw;
+                            const relY = (y - oy) / ih;
 
-                            targets.push({ x, y, r, b, isHighlight: edge > 85 });
-                            if (isSharpDetail) targets.push({ x, y, r, b, isHighlight: true }); // Усиливаем резкость лиц и силуэтов
+                            // Обрезаем края с трибунами и болельщиками снизу, фокусируясь строго на фигурах Ямаля и Рафиньи
+                            if (relX < 0.14 || relX > 0.86 || relY < 0.16 || relY > 0.88) continue;
+
+                            // Возвращаем насыщенные синие полосы футболок + гранатовые полосы + лица и руки
+                            const saturation = Math.max(r, g, b) - Math.min(r, g, b);
+                            const isPlayerBody = saturation > 35 || br > 95 || edge > 38;
+                            if (!isPlayerBody) continue;
+
+                            targets.push({ x, y, r, b, isHighlight: edge > 75 });
+                            // Удваиваем плотность пыли на лицах, руках, номере 10 и контурах формы
+                            if (edge > 42 || (relY < 0.55 && br > 110)) {
+                                targets.push({ x, y, r, b, isHighlight: true });
+                            }
                         }
                     }
                 }
