@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FC Barcelona — Для Димочки</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #020205; height: 100vh; overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+            font-family: 'Arial Black', Impact, sans-serif; color: #fff; user-select: none;
+        }
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        #start-btn {
+            position: relative; z-index: 10; padding: 20px 50px; font-size: 1.25rem;
+            font-weight: bold; text-transform: uppercase; letter-spacing: 3px; color: #fff;
+            background: linear-gradient(135deg, #004D98, #A50044); border: 2px solid #EDBB00;
+            border-radius: 50px; cursor: pointer; box-shadow: 0 0 35px rgba(165,0,68,0.8);
+            transition: transform 0.3s ease, opacity 0.6s ease;
+        }
+        #start-btn:hover { transform: scale(1.06); }
+    </style>
+</head>
+<body>
+    <button id="start-btn">Открыть открытку ✨</button>
+    <canvas id="c"></canvas>
+    <audio id="anthem" src="anthem.mp3" loop></audio>
+
+    <script>
+        const c = document.getElementById('c'), ctx = c.getContext('2d');
+        const btn = document.getElementById('start-btn');
+        let w, h, pts = [];
+        const COLORS = ['#A50044', '#D40058', '#800033', '#004D98', '#0066CC', '#002B5C'];
+
+        function resize() { w = c.width = window.innerWidth; h = c.height = window.innerHeight; }
+        window.onresize = resize; resize();
+
+        for (let i = 0; i < 9500; i++) {
+            pts.push({
+                x: Math.random() * w, y: Math.random() * h, tx: 0, ty: 0,
+                vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3,
+                col: COLORS[i % COLORS.length], sz: Math.random() * 1.1 + 0.85,
+                mode: 'shape', wp: Math.random(), wo: (Math.random() - 0.5) * 55
+            });
+        }
+
+        const off = document.createElement('canvas'), octx = off.getContext('2d', { willReadFrequently: true });
+
+        function applyTargets(targets, colorByImage = false) {
+            if (!targets.length) return false;
+            targets.sort(() => Math.random() - 0.5);
+            pts.forEach((p, i) => {
+                p.mode = 'shape';
+                const t = targets[i % targets.length];
+                p.tx = t.x; p.ty = t.y;
+                if (colorByImage) {
+                    p.col = t.r >= t.b ? COLORS[i % 3] : COLORS[3 + (i % 3)];
+                } else {
+                    p.col = COLORS[i % COLORS.length];
+                }
+            });
+            return true;
+        }
+
+        function shapeFromVector(drawFn) {
+            off.width = w; off.height = h; octx.clearRect(0, 0, w, h);
+            drawFn(octx);
+            const d = octx.getImageData(0, 0, w, h).data, targets = [];
+            for (let y = 0; y < h; y += 3) {
+                for (let x = 0; x < w; x += 3) {
+                    if (d[(y * w + x) * 4 + 3] > 100) targets.push({ x, y });
+                }
+            }
+            applyTargets(targets, false);
+        }
+        async function shapeFromPhotoNoBg(src, mode) {
+            const img = await new Promise(res => {
+                const im = new Image();
+                im.onload = () => res(im);
+                im.onerror = () => res(null);
+                im.src = src;
+            });
+            if (!img) return false;
+
+            try {
+                off.width = w; off.height = h; octx.clearRect(0, 0, w, h);
+                const sc = Math.min((w * 0.78) / img.width, (h * 0.78) / img.height);
+                const iw = img.width * sc, ih = img.height * sc;
+                const ox = (w - iw) / 2, oy = (h - ih) / 2;
+                octx.drawImage(img, ox, oy, iw, ih);
+
+                const d = octx.getImageData(0, 0, w, h).data, targets = [];
+                for (let y = Math.floor(oy); y < oy + ih; y += 3) {
+                    for (let x = Math.floor(ox); x < ox + iw; x += 3) {
+                        const i = (y * w + x) * 4;
+                        const r = d[i], g = d[i+1], b = d[i+2], br = (r + g + b) / 3;
+
+                        if (mode === 'ball') {
+                            if (r > 215 && g > 215 && b > 215) continue;
+                        } else if (mode === 'cup') {
+                            if (br < 80) continue;
+                        } else if (mode === 'team') {
+                            const saturation = Math.max(r, g, b) - Math.min(r, g, b);
+                            if (br < 42 && saturation < 25) continue;
+                        }
+                        targets.push({ x, y, r, b });
+                    }
+                }
+                return applyTargets(targets, true);
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function explode() {
+            pts.forEach(p => {
+                p.mode = 'explode';
+                const a = Math.random() * Math.PI * 2, s = Math.random() * 16 + 3;
+                p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s;
+            });
+        }
+
+        function wave() {
+            pts.forEach(p => p.mode = 'wave');
+        }
+
+        function drawText(lines) {
+            shapeFromVector(oc => {
+                oc.fillStyle = '#fff'; oc.textAlign = 'center'; oc.textBaseline = 'middle';
+                const fs = Math.min(w * 0.08, 82);
+                oc.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+                lines.forEach((line, idx) => {
+                    oc.fillText(line, w / 2, h / 2 + (idx - (lines.length - 1) / 2) * fs * 1.25);
+                });
+            });
+        }
+
+        function drawFallbackBall() {
+            shapeFromVector(oc => {
+                const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.24;
+                oc.strokeStyle = '#fff'; oc.lineWidth = 10;
+                oc.beginPath(); oc.arc(cx, cy, r, 0, Math.PI * 2); oc.stroke();
+                oc.fillStyle = '#fff'; oc.font = `900 ${r * 0.42}px "Arial Black", sans-serif`;
+                oc.textAlign = 'center'; oc.textBaseline = 'middle';
+                oc.fillText('BARÇA', cx, cy);
+            });
+        }
+
+        function drawFallbackCup() {
+            shapeFromVector(oc => {
+                const cx = w / 2, cy = h / 2, s = Math.min(w, h) * 0.004;
+                oc.fillStyle = '#fff';
+                oc.beginPath(); oc.arc(cx, cy - 55 * s, 32 * s, 0, Math.PI * 2); oc.fill();
+                oc.beginPath();
+                oc.moveTo(cx - 22 * s, cy - 30 * s); oc.lineTo(cx + 22 * s, cy - 30 * s);
+                oc.lineTo(cx + 12 * s, cy + 40 * s); oc.lineTo(cx - 12 * s, cy + 40 * s);
+                oc.closePath(); oc.fill();
+                oc.fillRect(cx - 32 * s, cy + 42 * s, 64 * s, 22 * s);
+            });
+        }
+        function playMelody() {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            const a = new AC();
+            [[261.6,0],[329.6,0.4],[392,0.8],[329.6,1.5],[392,1.9],[523.3,2.3],[493.9,3.2],[440,3.6],[392,4],[440,5],[392,5.5],[440,6.2],[392,6.7],[523.3,7.4]].forEach(([f,t]) => {
+                const o = a.createOscillator(), g = a.createGain();
+                o.type = 'triangle'; o.frequency.value = f;
+                g.gain.setValueAtTime(0.001, a.currentTime + t);
+                g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + t + 0.05);
+                g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + t + 0.5);
+                o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.55);
+            });
+        }
+
+        drawText(['FC BARCELONA']);
+
+        function loop(t) {
+            ctx.fillStyle = 'rgba(2, 2, 5, 0.25)';
+            ctx.fillRect(0, 0, w, h);
+            ctx.globalCompositeOperation = 'lighter';
+            for (const p of pts) {
+                if (p.mode === 'explode') {
+                    p.x += p.vx; p.y += p.vy; p.vx *= 0.96; p.vy *= 0.96;
+                } else if (p.mode === 'wave') {
+                    p.wp = (p.wp + 0.009) % 1;
+                    const wx = w * 0.08 + p.wp * w * 0.84;
+                    const wy = h * 0.5 + Math.sin(p.wp * Math.PI * 2.5 - t * 0.003) * h * 0.25 + p.wo;
+                    p.x += (wx - p.x) * 0.09; p.y += (wy - p.y) * 0.09;
+                } else {
+                    p.x += (p.tx - p.x) * 0.075; p.y += (p.ty - p.y) * 0.075;
+                }
+                ctx.fillStyle = p.col;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.sz, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalCompositeOperation = 'source-over';
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+
+        btn.onclick = () => {
+            btn.style.opacity = '0';
+            setTimeout(() => btn.style.display = 'none', 600);
+            document.getElementById('anthem').play().catch(playMelody);
+
+            setTimeout(explode, 2000);
+            setTimeout(async () => {
+                if (!(await shapeFromPhotoNoBg('ball.jpg', 'ball'))) drawFallbackBall();
+            }, 2800);
+
+            setTimeout(explode, 6800);
+            setTimeout(async () => {
+                if (!(await shapeFromPhotoNoBg('cup.jpg', 'cup'))) drawFallbackCup();
+            }, 7600);
+
+            setTimeout(explode, 11600);
+            setTimeout(async () => {
+                if (!(await shapeFromPhotoNoBg('team.jpg', 'team'))) drawText(['RAPHINHA & YAMAL']);
+            }, 12400);
+
+            setTimeout(wave, 17000);
+            setTimeout(() => drawText(['❤️', 'Я ЛЮБЛЮ ТЕБЯ,', 'ДИМОЧКА']), 20200);
+        };
+    </script>
+</body>
+</html>
