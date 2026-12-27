@@ -31,35 +31,51 @@
         const c = document.getElementById('c'), ctx = c.getContext('2d');
         const btn = document.getElementById('start-btn');
         let w, h, pts = [];
-        const COLORS = ['#A50044', '#D40058', '#FF2A85', '#004D98', '#0066CC', '#2E9AFE'];
+        const BLAUGRANA = ['#A50044', '#D40058', '#800033', '#004D98', '#0066CC', '#1E90FF'];
 
         function resize() { w = c.width = window.innerWidth; h = c.height = window.innerHeight; }
         window.onresize = resize; resize();
 
-        // 22 000 микро-пылинок для максимальной детализации лиц и формы
-        for (let i = 0; i < 22000; i++) {
+        // Размещаем 25 000 пылинок за пределами экрана по краям для эффектного слета в центр
+        function spawnAtEdge() {
+            const side = Math.floor(Math.random() * 4);
+            if (side === 0) return { x: Math.random() * w, y: -20 - Math.random() * 150 };
+            if (side === 1) return { x: w + 20 + Math.random() * 150, y: Math.random() * h };
+            if (side === 2) return { x: Math.random() * w, y: h + 20 + Math.random() * 150 };
+            return { x: -20 - Math.random() * 150, y: Math.random() * h };
+        }
+
+        for (let i = 0; i < 25000; i++) {
+            const pos = spawnAtEdge();
             pts.push({
-                x: Math.random() * w, y: Math.random() * h, tx: 0, ty: 0,
-                vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3,
-                col: COLORS[i % COLORS.length], sz: Math.random() * 0.7 + 0.6,
-                mode: 'shape', wp: Math.random(), wo: (Math.random() - 0.5) * 55
+                x: pos.x, y: pos.y, tx: pos.x, ty: pos.y,
+                vx: 0, vy: 0,
+                col: BLAUGRANA[i % BLAUGRANA.length],
+                sz: Math.random() * 0.75 + 0.65,
+                mode: 'wait',
+                wp: Math.random(),
+                wo: (Math.random() - 0.5) * 55,
+                ease: Math.random() * 0.045 + 0.045
             });
         }
 
         const off = document.createElement('canvas'), octx = off.getContext('2d', { willReadFrequently: true });
 
-        function applyTargets(targets, colorByImage = false) {
+        function applyTargets(targets, useRealPhotoColors = false) {
             if (!targets.length) return false;
             targets.sort(() => Math.random() - 0.5);
             pts.forEach((p, i) => {
                 p.mode = 'shape';
                 const t = targets[i % targets.length];
                 p.tx = t.x; p.ty = t.y;
-                if (colorByImage) {
-                    if (t.isHighlight) p.col = t.r >= t.b ? '#FF4D94' : '#4DA6FF';
-                    else p.col = t.r >= t.b ? COLORS[i % 3] : COLORS[3 + (i % 3)];
+                if (useRealPhotoColors) {
+                    // Красим каждую пылинку в реальный цвет пикселя с фото (с легким усилением яркости)
+                    const r = Math.min(255, Math.round(t.r * 1.15));
+                    const g = Math.min(255, Math.round(t.g * 1.15));
+                    const b = Math.min(255, Math.round(t.b * 1.15));
+                    p.col = `rgb(${r},${g},${b})`;
                 } else {
-                    p.col = COLORS[i % COLORS.length];
+                    p.col = BLAUGRANA[i % BLAUGRANA.length];
                 }
             });
             return true;
@@ -76,7 +92,8 @@
             }
             applyTargets(targets, false);
         }
-        async function shapeFromPhotoHD(src, mode) {
+
+        async function shapeFromPhotoTrueColor(src, mode) {
             const img = await new Promise(res => {
                 const im = new Image();
                 im.onload = () => res(im);
@@ -101,35 +118,25 @@
                         const i = (y * w + x) * 4;
                         const r = d[i], g = d[i+1], b = d[i+2], br = (r + g + b) / 3;
 
-                        const iRight = (y * w + (x + 2)) * 4;
-                        const iDown = ((y + 2) * w + x) * 4;
-                        const edge = Math.abs(r - d[iRight]) + Math.abs(g - d[iRight+1]) + Math.abs(b - d[iRight+2]) +
-                                     Math.abs(r - d[iDown]) + Math.abs(g - d[iDown+1]) + Math.abs(b - d[iDown+2]);
-
                         if (mode === 'ball') {
+                            // Отсекаем только белый/светло-серый фон вокруг мяча
                             if ((r > 205 && g > 205 && b > 205) || x < xStart + 6) continue;
-                            if (edge > 55) targets.push({ x, y, r, b, isHighlight: true });
-                            if (edge > 30 || (x % 4 === 0 && y % 4 === 0)) targets.push({ x, y, r, b, isHighlight: false });
+                            targets.push({ x, y, r, g, b });
                         } else if (mode === 'cup') {
-                            if (br < 80) continue;
-                            if (edge > 45 || (x % 4 === 0 && y % 4 === 0)) targets.push({ x, y, r, b, isHighlight: edge > 70 });
+                            // Отсекаем темно-серый фон вокруг золотого кубка и надписи FIFA
+                            if (br < 75) continue;
+                            targets.push({ x, y, r, g, b });
                         } else if (mode === 'team') {
-                            // Относительные координаты внутри фото (от 0 до 1)
                             const relX = (x - ox) / iw;
                             const relY = (y - oy) / ih;
+                            // Обрезаем боковые и нижние края с размытым стадионом
+                            if (relX < 0.14 || relX > 0.86 || relY < 0.15 || relY > 0.88) continue;
+                            if (br < 32) continue;
 
-                            // Обрезаем края с трибунами и болельщиками снизу, фокусируясь строго на фигурах Ямаля и Рафиньи
-                            if (relX < 0.14 || relX > 0.86 || relY < 0.16 || relY > 0.88) continue;
-
-                            // Возвращаем насыщенные синие полосы футболок + гранатовые полосы + лица и руки
-                            const saturation = Math.max(r, g, b) - Math.min(r, g, b);
-                            const isPlayerBody = saturation > 35 || br > 95 || edge > 38;
-                            if (!isPlayerBody) continue;
-
-                            targets.push({ x, y, r, b, isHighlight: edge > 75 });
-                            // Удваиваем плотность пыли на лицах, руках, номере 10 и контурах формы
-                            if (edge > 42 || (relY < 0.55 && br > 110)) {
-                                targets.push({ x, y, r, b, isHighlight: true });
+                            targets.push({ x, y, r, g, b });
+                            // Дополнительная плотность точек в зоне лиц, рук и номера 10 для четкости
+                            if (relY > 0.22 && relY < 0.65 && relX > 0.22 && relX < 0.78) {
+                                targets.push({ x, y, r, g, b });
                             }
                         }
                     }
@@ -149,7 +156,11 @@
         }
 
         function wave() {
-            pts.forEach(p => p.mode = 'wave');
+            pts.forEach((p, i) => {
+                p.mode = 'wave';
+                // На волне возвращаем фирменные гранатово-синие цвета Барсы
+                p.col = BLAUGRANA[i % BLAUGRANA.length];
+            });
         }
 
         function drawText(lines) {
@@ -177,13 +188,12 @@
             });
         }
 
-        drawText(['FC BARCELONA']);
-
         function loop(t) {
-            ctx.fillStyle = 'rgba(2, 2, 5, 0.28)';
+            ctx.fillStyle = 'rgba(2, 2, 5, 0.32)';
             ctx.fillRect(0, 0, w, h);
-            ctx.globalCompositeOperation = 'lighter';
+
             for (const p of pts) {
+                if (p.mode === 'wait') continue;
                 if (p.mode === 'explode') {
                     p.x += p.vx; p.y += p.vy; p.vx *= 0.96; p.vy *= 0.96;
                 } else if (p.mode === 'wave') {
@@ -192,12 +202,12 @@
                     const wy = h * 0.5 + Math.sin(p.wp * Math.PI * 2.5 - t * 0.003) * h * 0.25 + p.wo;
                     p.x += (wx - p.x) * 0.09; p.y += (wy - p.y) * 0.09;
                 } else {
-                    p.x += (p.tx - p.x) * 0.085; p.y += (p.ty - p.y) * 0.085;
+                    p.x += (p.tx - p.x) * p.ease;
+                    p.y += (p.ty - p.y) * p.ease;
                 }
                 ctx.fillStyle = p.col;
                 ctx.fillRect(p.x, p.y, p.sz, p.sz);
             }
-            ctx.globalCompositeOperation = 'source-over';
             requestAnimationFrame(loop);
         }
         requestAnimationFrame(loop);
@@ -207,18 +217,28 @@
             setTimeout(() => btn.style.display = 'none', 600);
             document.getElementById('anthem').play().catch(playMelody);
 
-            setTimeout(explode, 2000);
-            setTimeout(() => shapeFromPhotoHD('ball.jpg', 'ball'), 2800);
+            // 1. Пылинки слетаются с краев экрана в FC BARCELONA
+            drawText(['FC BARCELONA']);
 
-            setTimeout(explode, 6800);
-            setTimeout(() => shapeFromPhotoHD('cup.jpg', 'cup'), 7600);
+            // 2. Взрыв -> Мяч в реальных цветах
+            setTimeout(explode, 3400);
+            setTimeout(() => shapeFromPhotoTrueColor('ball.jpg', 'ball'), 4200);
 
-            setTimeout(explode, 11600);
-            setTimeout(() => shapeFromPhotoHD('team.jpg', 'team'), 12400);
+            // 3. Взрыв -> Золотой Кубок мира FIFA
+            setTimeout(explode, 8200);
+            setTimeout(() => shapeFromPhotoTrueColor('cup.jpg', 'cup'), 9000);
 
-            setTimeout(wave, 17000);
-            setTimeout(() => drawText(['❤️', 'Я ЛЮБЛЮ ТЕБЯ,', 'ДИМОЧКА']), 20200);
+            // 4. Взрыв -> Рафинья и Ямаль в реальных цветах
+            setTimeout(explode, 13000);
+            setTimeout(() => shapeFromPhotoTrueColor('team.jpg', 'team'), 13800);
+
+            // 5. Разлет по гранатово-синей волне
+            setTimeout(wave, 18400);
+
+            // 6. Финал: Сердце и Я ЛЮБЛЮ ТЕБЯ, ДИМОЧКА
+            setTimeout(() => drawText(['❤️', 'Я ЛЮБЛЮ ТЕБЯ,', 'ДИМОЧКА']), 21600);
         };
     </script>
 </body>
 </html>
+
